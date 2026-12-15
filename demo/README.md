@@ -41,7 +41,7 @@ The control panel shows each node's device: power source, battery, SoC temperatu
 
 What the audience should take from it:
 
-- **Hornet attack**: the camera goes to two stills a second, the Pi can analyze one, so about half the frames are dropped. The threat is still confirmed (3 positive frames out of 10) and the alert still opens: the design works within the Pi's budget, not because the laptop is fast.
+- **Hornet attack**: the camera goes to two stills a second, the Pi can analyze one, so about half the frames are dropped. The threat is still confirmed (3 positive frames out of 10) and the alert still opens: the design works within the Pi's budget, not because the laptop is fast. Keep it running for a couple of minutes and the SoC reaches 80 C and throttles, as a Pi 3B without a heatsink does, so the 95th percentile climbs to about 1.8 s.
 - **Overheating**: the hive heats up and so does the node's enclosure. The SoC passes 80 C, the Pi throttles, inference slows down, and the health message says so.
 - **Low battery**: the PoE feed is cut as if most of a night ago. The pack voltage drops under 10.2 V, the server opens a power warning, the node shuts down cleanly at 3 % and goes offline. After **Restore PoE** it boots, charges, and the warning closes itself.
 - **Weak link**: the same node over a slow, lossy link. Telemetry and events still arrive, only later, while images wait in the outbox and go out behind them.
