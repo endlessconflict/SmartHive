@@ -693,9 +693,12 @@ def edge_checks(hives: dict[int, dict]) -> None:
     mid = count_in(h3, t0 + timedelta(seconds=15), t0 + timedelta(seconds=55))
     record("edge", "cable pulled for 60 s: nothing from that node reaches the server", len(mid) <= 1, f"{len(mid)} readings while unplugged")
     panel(NODES[3], "ethernet")
-    got, s = wait_for(lambda: unbroken(h3, t0, 60), 120)
+    # The node notices the dead link through its 60 s MQTT keep-alive (up to 90 s) and its outbox backoff has
+    # doubled through the outage (up to 64 s after 60 s down), so the backfill can take about 2.5 min.
+    got, s = wait_for(lambda: unbroken(h3, t0, 60), 240)
     record("edge", "cable back: the outbox sends what it kept and the series has no gap", bool(got),
-           f"{len([x for x in got[0] if t0 <= x <= t0 + timedelta(seconds=60)])} readings for the 60 s, {s:.0f}s after the cable was back" if got else "gap remains")
+           f"{len([x for x in got[0] if t0 <= x <= t0 + timedelta(seconds=60)])} readings for the 60 s, {s:.0f}s after the cable was back"
+           if got else f"gap remains: {gaps_around(h3, t0, 60)}")
 
     # battery: PoE cut most of a night ago, the pack runs down, the node warns, shuts itself down, comes back on PoE
     h4 = hives[4]["id"]
@@ -731,6 +734,13 @@ def unbroken(hive: str, t: datetime, down_s: int):
     gaps = [(b - a).total_seconds() for a, b in zip(x, x[1:])]
     period = sorted(gaps)[len(gaps) // 2]
     return (x, gaps, period) if max(gaps) <= 1.5 * period else None
+
+
+def gaps_around(hive: str, t: datetime, down_s: int) -> str:
+    """Failure detail for unbroken(): how many readings there are and the longest hole."""
+    x = sorted(datetime.fromisoformat(v.replace("Z", "+00:00")) for v in count_in(hive, t - timedelta(seconds=30), t + timedelta(seconds=down_s + 15)))
+    gaps = [(b - a).total_seconds() for a, b in zip(x, x[1:])]
+    return f"{len(x)} readings, longest gap {max(gaps, default=0):.0f}s, last at {x[-1].isoformat() if x else '-'}"
 
 
 @guarded("resilience")
