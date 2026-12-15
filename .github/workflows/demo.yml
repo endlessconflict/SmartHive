@@ -41,7 +41,7 @@ jobs:
         working-directory: demo
         run: |
           for s in simulator sim-0001 sim-0002 sim-0003 sim-0004 sim-0005 ingest worker api mosquitto; do echo "== $s"; docker compose logs $s --tail 400; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: demo-verification-report
