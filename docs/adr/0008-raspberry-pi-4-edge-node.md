@@ -2,14 +2,14 @@
 
 Status: Accepted
 Date: 2026-12-15
-Deciders: the team (switch made in sprint 6, recorded in the supervision meeting form)
+Deciders: the team (the supervision meeting forms show the Pi 4 in use for the sensors by sprint 4)
 Supersedes: [ADR-0003](0003-raspberry-pi-3b-edge-node.md)
 
 ## Context
 
-ADR-0003 chose the Raspberry Pi 3B for Prototype 1 because it was the hardware the team had. Between sprints 5 and 6 the team moved the prototype to a Raspberry Pi 4 Model B with 2 GB of RAM (1.8 GB usable) and a Logitech C270 USB webcam, running Debian 13.
+ADR-0003 chose the Raspberry Pi 3B for Prototype 1 because it was the hardware the team had. The team then moved the prototype to a Raspberry Pi 4 Model B with 2 GB of RAM (1.8 GB usable) and a Logitech C270 USB webcam, running Debian 13.
 
-Ricardo Villarreal benchmarked the project's detector on that node in sprint 8 ([HiveMind_RPi4_Benchmark](https://github.com/Smart-Hive-DSD-20262/HiveMind_RPi4_Benchmark), report `HiveMind_RPi4_Test_Report.pdf`, data in `data/summary.json`). YOLO11n v2 ran on the CPU with PyTorch and 3 threads, over 429 frames per input size:
+The sensors were read from the Pi 4 by sprint 4, the detector first ran on it in sprint 6, and Ricardo Villarreal benchmarked it on 9 December, in sprint 8 ([HiveMind_RPi4_Benchmark](https://github.com/Smart-Hive-DSD-20262/HiveMind_RPi4_Benchmark), report `HiveMind_RPi4_Test_Report.pdf`, data in `data/summary.json`). YOLO11n v2 ran on the CPU with PyTorch and 3 threads, over 429 frames per input size:
 
 | Input | p50 | p95 | Frames/s | Detector process RAM | SoC max | Throttling |
 |---|---|---|---|---|---|---|

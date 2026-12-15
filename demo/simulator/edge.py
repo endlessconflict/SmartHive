@@ -1,7 +1,7 @@
 """The Raspberry Pi 4 a node container stands for: its limits, its power, its heat and its link.
 
 The prototype node is a Raspberry Pi 4 Model B with 2 GB (1.8 GB usable) and a USB webcam. The team moved to it
-from the Pi 3B in sprint 6. Ricardo Villarreal benchmarked the project's detector on it (HiveMind_RPi4_Test_Report,
+from the Pi 3B; the detector first ran on it in sprint 6. Ricardo Villarreal benchmarked the project's detector on it (HiveMind_RPi4_Test_Report,
 github.com/Smart-Hive-DSD-20262/HiveMind_RPi4_Benchmark, data/summary.json): YOLO11n v2, PyTorch, 3 threads,
 429 frames per size. At 640 px: p50 840.6 ms, p95 871.3 ms, 1.19 frames/s. At 320 px: p50 249.1 ms, p95 255.1 ms.
 Detector process at most 448 MB, whole system 667 MB, SoC at most 78.9 C in a 6 minute run, never throttled.

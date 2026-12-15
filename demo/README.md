@@ -24,7 +24,7 @@ Two things to say about the model as well. First, the demo frames are photograph
 
 ## The node is a Raspberry Pi 4
 
-A demo where five nodes share a laptop's sixteen cores and gigabytes of memory proves the software, not the device. So each node runs in its own container, held to what the prototype node on the hive has: a Raspberry Pi 4 Model B with 2 GB and a USB webcam. The team moved to it from the Pi 3B in sprint 6. Ricardo Villarreal benchmarked the detector on it ([HiveMind_RPi4_Benchmark](https://github.com/Smart-Hive-DSD-20262/HiveMind_RPi4_Benchmark), `data/summary.json`). Docker enforces what it can, the detector's time comes from that benchmark, and heat and power are a model whose numbers can be replaced by measurements.
+A demo where five nodes share a laptop's sixteen cores and gigabytes of memory proves the software, not the device. So each node runs in its own container, held to what the prototype node on the hive has: a Raspberry Pi 4 Model B with 2 GB and a USB webcam. The team moved to it from the Pi 3B, and the detector first ran on it in sprint 6. Ricardo Villarreal benchmarked the detector on it ([HiveMind_RPi4_Benchmark](https://github.com/Smart-Hive-DSD-20262/HiveMind_RPi4_Benchmark), `data/summary.json`). Docker enforces what it can, the detector's time comes from that benchmark, and heat and power are a model whose numbers can be replaced by measurements.
 
 | Limit | Raspberry Pi 4 | In the demo | How |
 |---|---|---|---|
