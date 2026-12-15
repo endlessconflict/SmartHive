@@ -160,6 +160,10 @@ async def run(engine: AsyncEngine, email: str, password: str, name: str, now: da
                 "UPDATE alert_rules SET params = params || '{\"hours\": 0.04}' WHERE id = 'temp_out_of_range'"
             )
         )
+        # the simulated pack runs 20 times faster than the clock, so a low battery lasts minutes: 1 min, not 10
+        await c.execute(
+            text("UPDATE alert_rules SET params = params || '{\"minutes\": 1}' WHERE id = 'node_power_low'")
+        )
         hive_ids = []
         for i, (hive_name, kind, boxes, node, kg_now, kg_day) in enumerate(HIVES):
             hive = uuid.uuid4()

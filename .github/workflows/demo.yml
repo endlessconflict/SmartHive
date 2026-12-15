@@ -27,12 +27,12 @@ jobs:
             curl -fsS http://localhost:8080/readyz >/dev/null 2>&1 && break
             sleep 5
           done
-          sleep 60   # the simulator staggers its five MQTT connections
+          sleep 60   # the five nodes connect and send their first samples
           docker compose ps
       - name: Simulator log (first start)
         if: always()
         working-directory: demo
-        run: docker compose logs simulator --tail 60
+        run: for s in simulator sim-0001 sim-0002; do echo "== $s"; docker compose logs $s --tail 30; done
       - name: Verify the whole pipeline
         working-directory: demo
         run: mkdir -p report && docker compose run --rm verify
@@ -40,7 +40,7 @@ jobs:
         if: failure()
         working-directory: demo
         run: |
-          for s in simulator ingest worker api mosquitto; do echo "== $s"; docker compose logs $s --tail 60; done
+          for s in simulator sim-0001 sim-0002 sim-0003 sim-0004 sim-0005 ingest worker api mosquitto; do echo "== $s"; docker compose logs $s --tail 60; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
