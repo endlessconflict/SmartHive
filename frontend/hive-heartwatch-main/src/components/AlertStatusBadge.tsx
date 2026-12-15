@@ -7,5 +7,9 @@ const cls: Record<AlertStatus, string> = {
 };
 
 export function AlertStatusBadge({ status }: { status: AlertStatus }) {
-  return <span className={`inline-flex rounded-full px-3 py-1 text-sm font-semibold ${cls[status]}`}>{ALERT_STATUS_LABELS[status]}</span>;
+  return (
+    <span className={`inline-flex rounded-full px-3 py-1 text-sm font-semibold ${cls[status]}`}>
+      {ALERT_STATUS_LABELS[status]}
+    </span>
+  );
 }
