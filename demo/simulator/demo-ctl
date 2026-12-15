@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Change what a simulated node does:  demo-ctl <hornet|varroa|heat|swarm|off|on|reset> <node|all>"""
+"""Change what a simulated node does:  demo-ctl <action> <node|all>
+
+hive:    hornet varroa heat swarm
+power:   battery (cut PoE)  lowbatt (cut PoE, pack at 10 %)  poe (restore PoE)  off  on (all power)
+link:    weaklink  ethernet
+         reset
+"""
 import json
 import sys
 import urllib.request
 
-ACTIONS = {"hornet", "varroa", "heat", "swarm", "off", "on", "reset"}
-NODES = ["sim-0001", "sim-0002", "sim-0003", "sim-0004", "sim-0005"]
+sys.path.insert(0, "/app")
+from control import ACTIONS, NODES  # noqa: E402
 
 
 def main() -> None:

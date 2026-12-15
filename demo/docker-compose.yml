@@ -40,6 +40,37 @@ x-backend: &backend
     migrate:
       condition: service_completed_successfully
 
+# One Raspberry Pi 4 Model B 2 GB, the prototype node: 1.8 GB of usable RAM, the 100 MB swap file of Raspberry Pi OS,
+# a RAM disk for the frames, and NET_ADMIN so the node can shape its own link with tc (gigabit Ethernet, or a weak
+# field link). cpus is a calibration knob: the detector's time per frame is the Pi 4's measured time (edge.py).
+x-pi4: &pi4
+  build:
+    context: ..
+    dockerfile: demo/simulator/Dockerfile
+  image: smarthive-simulator:demo
+  restart: unless-stopped
+  command: ["python", "sim.py"]
+  cpus: 1.0
+  mem_limit: 1800m
+  memswap_limit: 1900m
+  pids_limit: 256
+  cap_add: [NET_ADMIN]
+  tmpfs:
+    - /run/smarthive:size=64m
+  volumes:
+    - pki:/pki:ro
+    - simdata:/data
+    - control:/control:ro
+  depends_on:
+    simulator:
+      condition: service_started
+    api:
+      condition: service_healthy
+    ingest:
+      condition: service_started
+    caddy:
+      condition: service_started
+
 services:
   pki:
     build:
@@ -73,7 +104,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U smarthive -d smarthive"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U smarthive -d smarthive"]  # TCP: the server of the first-start init listens only on its socket
       interval: 5s
       timeout: 3s
       retries: 20
@@ -153,25 +184,36 @@ services:
     ports:
       - "8025:8025"
 
+  # The presenter's control panel (port 8090). It only writes /control/state.json and reads the nodes' metrics.
   simulator:
     build:
       context: ..
       dockerfile: demo/simulator/Dockerfile
     image: smarthive-simulator:demo
     restart: unless-stopped
+    command: ["python", "panel.py"]
     ports:
       - "8090:8090"
     volumes:
-      - pki:/pki:ro
-      - simdata:/data
       - control:/control
-    depends_on:
-      api:
-        condition: service_healthy
-      ingest:
-        condition: service_started
-      caddy:
-        condition: service_started
+
+  # Five hive nodes, one container each, every container shaped like the Raspberry Pi 4 it stands for
+  # (see simulator/edge.py for what is enforced and what is modelled).
+  sim-0001:
+    <<: *pi4
+    environment: { NODE_ID: sim-0001 }
+  sim-0002:
+    <<: *pi4
+    environment: { NODE_ID: sim-0002 }
+  sim-0003:
+    <<: *pi4
+    environment: { NODE_ID: sim-0003 }
+  sim-0004:
+    <<: *pi4
+    environment: { NODE_ID: sim-0004 }
+  sim-0005:
+    <<: *pi4
+    environment: { NODE_ID: sim-0005 }
 
   # `docker compose run --rm verify` drives the running stack and checks the whole pipeline (see verify/verify.py).
   # It needs the Docker socket to stop and start services for the outage tests: demo only.
@@ -187,7 +229,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./report:/report
     depends_on:
-      simulator:
+      sim-0005:
         condition: service_started
 
 volumes:

@@ -2,7 +2,7 @@
 
 This folder holds everything we know and have decided about the project. It is organized by area, with numbered folders so they sort in reading order. Each file covers one topic.
 
-If you are new, read in this order: [overview](00-project/overview.md), [requirements](01-requirements/objectives-and-requirements.md), [hardware review notes](02-hardware/hardware-review-notes.md), [data strategy](04-data/01-data-problem-and-strategy.md), [backend architecture](05-backend/01-architecture-overview.md), [roadmap](roadmap.md).
+If you are new, read in this order: [overview](00-project/overview.md), [requirements](01-requirements/objectives-and-requirements.md) and their [final verification](01-requirements/final-requirements.md), [hardware review notes](02-hardware/hardware-review-notes.md), [data strategy](04-data/01-data-problem-and-strategy.md), [backend architecture](05-backend/01-architecture-overview.md), [roadmap](roadmap.md).
 
 ## Status legend
 
@@ -32,6 +32,7 @@ Every document starts with a status line:
 
 | Document | What it covers |
 |---|---|
+| [final-requirements.md](01-requirements/final-requirements.md) | Final requirements in EARS, the values of every open parameter, and how each requirement was verified |
 | [objectives-and-requirements.md](01-requirements/objectives-and-requirements.md) | General and specific objectives, functional and non-functional requirements of the node |
 | [epics-and-user-stories.md](01-requirements/epics-and-user-stories.md) | Four epics, features and user stories US01 to US22, with traceability |
 | [elicitation-matrix.md](01-requirements/elicitation-matrix.md) | The 30 questions for the client, still open, and what each one blocks |

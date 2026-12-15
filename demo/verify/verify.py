@@ -218,7 +218,7 @@ def mqtt_client(cid: str, cert: str | None) -> mqtt.Client:
 def platform_checks() -> None:
     phase("Platform: every service up, one-shot jobs finished, the entry points answer")
     state = {c["Labels"].get("com.docker.compose.service"): (c["State"], c["Status"]) for c in docker.containers()}
-    for svc in ("mosquitto", "db", "ingest", "worker", "api", "frontend", "caddy", "mailpit", "simulator"):
+    for svc in ("mosquitto", "db", "ingest", "worker", "api", "frontend", "caddy", "mailpit", "simulator", *NODES.values()):
         record("platform", f"service {svc} is running", state.get(svc, ("missing",))[0] == "running", state.get(svc))
     for svc in ("pki", "migrate", "bootstrap"):
         s = state.get(svc, ("missing", ""))
@@ -507,6 +507,24 @@ def ui_checks() -> None:
         page.locator("button[aria-label*='out' i], button:has(svg.lucide-log-out)").first.click()
         page.wait_for_timeout(2500)
         record("ui", "signing out returns to the sign-in page", "/auth" in page.url)
+
+        # the same app on a phone (390 x 844, touch): the beekeeper reads the alert in the field
+        phone = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True).new_page()
+        phone.on("pageerror", lambda e: errors.append(str(e)))
+        phone.goto(f"{APP}/auth")
+        phone.fill('input[type="email"]', ADMIN[0])
+        phone.fill('input[type="password"]', ADMIN[1])
+        phone.click('button[type="submit"]')
+        phone.wait_for_selector("a[href^='/colmena/']", timeout=20000)
+        phone.wait_for_timeout(2500)
+        wide = phone.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        record("ui", "on a phone the dashboard lists the five hives without sideways scrolling",
+               phone.locator("a[href^='/colmena/']").count() == 5 and wide <= 1, f"{wide} px too wide" if wide > 1 else "fits 390 px")
+        phone.screenshot(path=str(shots / "ui-phone-dashboard.png"), full_page=True)
+        phone.goto(f"{APP}{h2}")
+        phone.wait_for_timeout(5000)
+        record("ui", "on a phone the hornet alert picture is shown", "ornet" in phone.inner_text("body") and phone.locator("img").count() >= 1)
+        phone.screenshot(path=str(shots / "ui-phone-hornet.png"), full_page=True)
         browser.close()
     record("ui", "no JavaScript errors in the browser during the whole session", not errors, errors[:2])
 
@@ -621,14 +639,121 @@ def restore_power(hives: dict[int, dict], ctx: dict) -> None:
     LATENCY["node back online"] = round(time.monotonic() - t, 1)
 
 
+def devices() -> dict:
+    return httpx.get(f"{PANEL}/devices", timeout=10).json()
+
+
+def sql(query: str) -> str:
+    code, out = docker.exec("db", ["psql", "-U", "smarthive", "-d", "smarthive", "-tAc", query])
+    assert code == 0, out
+    return out.strip()
+
+
+@guarded("edge")
+def edge_checks(hives: dict[int, dict]) -> None:
+    phase("Edge: every node is held to a Raspberry Pi 4's limits, and reports how it copes")
+    api.login(*ADMIN)  # access tokens last 15 min; the run is longer than that
+    for n in NODES.values():
+        c = docker.service(n)
+        hc = docker.http.get(f"/containers/{c['Id']}/json").json()["HostConfig"] if c else {}
+        ok = (hc.get("NanoCpus") == 10**9 and hc.get("Memory") == 1800 * 2**20 and any(c.endswith("NET_ADMIN") for c in hc.get("CapAdd") or [])
+              and "/run/smarthive" in (hc.get("Tmpfs") or {}))
+        record("edge", f"{n}: its own container, capped at 1 CPU, 1800 MB, a 64 MB RAM disk", ok,
+               f"cpus {hc.get('NanoCpus', 0) / 1e9}, {hc.get('Memory', 0) // 2**20} MB, tmpfs {list((hc.get('Tmpfs') or {}))}")
+    d = devices()
+    for n, m in d.items():
+        v = m and m["vision"]
+        record("edge", f"{n}: runs the detector at the Pi 4's measured pace, inside its memory, on a shaped link",
+               bool(m) and m["powered"] and 600 <= (v["infer_ms_p50"] or 0) <= 2500 and m["mem_used_mb"] < m["mem_limit_mb"]
+               and m["link"]["shaped"],
+               m and f"p50 {v['infer_ms_p50']} ms, p95 {v['infer_ms_p95']} ms (here {v['host_ms_p50']} ms), RAM {m['mem_used_mb']}/{m['mem_limit_mb']} MB")
+    busy = d.get(NODES[2]) or {}
+    record("edge", "hornet burst: two stills a second outrun the Pi's detector, so frames are dropped, not queued forever",
+           (busy.get("vision") or {}).get("frames_dropped", 0) > 0, busy.get("vision"))
+    hot = d.get(NODES[5]) or {}
+    record("edge", "overheating: the hot enclosure pushed the SoC past 80 C and the Pi throttled",
+           (hot.get("throttled") or {}).get("throttled_since_boot") is True, f"SoC now {hot.get('soc_temp_c')} C")
+    rows = sql("SELECT count(DISTINCT node_id) FROM node_health WHERE ts > now() - interval '2 minutes'")
+    record("edge", "every node's health message (SoC temperature, memory, outbox, battery, inference) reaches the server", rows == "5", f"{rows} nodes")
+    th = sql("SELECT count(*) FROM node_health WHERE node_id = 'sim-0005' AND data -> 'throttled' ->> 'throttled' = 'true'")
+    record("edge", "...including the throttling, as the server stored it", int(th or 0) > 0, f"{th} snapshots")
+
+    # weak field link: the node keeps delivering, only later
+    panel(NODES[1], "weaklink")
+    t0 = now()
+    shaped, _ = wait_for(lambda: devices()[NODES[1]]["link"] == {"profile": "field", "shaped": True}, 20)
+    pts, s = wait_for(lambda: len(api.json(f"/api/v1/hives/{hives[1]['id']}/readings", params={"quantity": "temp_in", "bucket": "raw", "start": iso(t0)})["points"]) >= 3, 90)
+    record("edge", "weak field link (512 kbit/s, 150 ms, 2 % loss): readings still arrive", bool(shaped) and bool(pts), f"3 readings in {s:.0f}s")
+    panel(NODES[1], "ethernet")
+
+    # the cable pulled out of hive 3's node for 60 s: the outbox keeps the readings, the series has no hole afterwards
+    h3 = hives[3]["id"]
+    panel(NODES[3], "unplug")
+    t0 = now()
+    time.sleep(60)
+    mid = count_in(h3, t0 + timedelta(seconds=15), t0 + timedelta(seconds=55))
+    record("edge", "cable pulled for 60 s: nothing from that node reaches the server", len(mid) <= 1, f"{len(mid)} readings while unplugged")
+    panel(NODES[3], "ethernet")
+    # The node notices the dead link through its 60 s MQTT keep-alive (up to 90 s) and its outbox backoff has
+    # doubled through the outage (up to 64 s after 60 s down), so the backfill can take about 2.5 min.
+    got, s = wait_for(lambda: unbroken(h3, t0, 60), 240)
+    record("edge", "cable back: the outbox sends what it kept and no reading is missing", bool(got),
+           f"{len([x for x in got[0] if t0 <= x <= t0 + timedelta(seconds=60)])} readings for the 60 s, none missing (largest gap {max(got[1]):.0f} s), {s:.0f}s after the cable was back"
+           if got else f"readings missing: {gaps_around(h3, t0, 60)}, node outbox still holds {(devices().get(NODES[3]) or {}).get('outbox_pending')} msgs")
+
+    # battery: PoE cut most of a night ago, the pack runs down, the node warns, shuts itself down, comes back on PoE
+    h4 = hives[4]["id"]
+    t0 = now()
+    panel(NODES[4], "lowbatt")
+    al, s = wait_for(lambda: alert_where("node_power_low", h4, t0, "open"), 240, every=5)
+    record("edge", "low battery: the pack voltage from the node's INA219 opened a power warning", bool(al), f"{s:.0f}s, {al and al.get('details')}")
+    if al:
+        LATENCY["low battery warning"] = round(s, 1)
+    off, s = wait_for(lambda: not devices()[NODES[4]]["powered"], 240, every=5)
+    record("edge", "low battery: the node shut itself down at 3 % before the SD card was at risk", bool(off), f"{s:.0f}s")
+    gone, _ = wait_for(lambda: api.json(f"/api/v1/hives/{h4}/latest")["node_status"] == "offline", 60)
+    record("edge", "low battery: the hive shows the node offline", bool(gone))
+    panel(NODES[4], "poe")
+    back, s = wait_for(lambda: api.json(f"/api/v1/hives/{h4}/latest")["node_status"] == "online", 120)
+    record("edge", "PoE restored: the node boots and is online again", bool(back), f"{s:.0f}s")
+    if al:
+        done, s = wait_for(lambda: api.json(f"/api/v1/alerts/{al['id']}")["state"] == "resolved", 180, every=5)
+        record("edge", "the pack charges and the power warning resolves itself", bool(done), f"{s:.0f}s")
+    panel(NODES[4], "reset")
+
+
 def count_in(hive: str, since: datetime, until: datetime) -> list[str]:
     pts = api.json(f"/api/v1/hives/{hive}/readings", params={"quantity": "temp_in", "bucket": "raw", "start": iso(since), "end": iso(until)})["points"]
     return [p["ts"] for p in pts]
 
 
+def unbroken(hive: str, t: datetime, down_s: int):
+    """The series around an outage that started at t: readings on both sides of it, and none missing.
+
+    The node keeps its schedule, but its loop can be held up (an image upload waits up to 30 s on a dead link), so
+    one reading is taken late and the next one early. Nothing is lost then, so the test is the count over the span,
+    not the largest gap: a missing reading leaves one fewer than the period allows.
+    """
+    x = sorted(datetime.fromisoformat(v.replace("Z", "+00:00")) for v in count_in(hive, t - timedelta(seconds=30), t + timedelta(seconds=down_s + 15)))
+    if len(x) < 4 or x[0] > t - timedelta(seconds=15) or x[-1] < t + timedelta(seconds=down_s):
+        return None
+    gaps = [(b - a).total_seconds() for a, b in zip(x, x[1:])]
+    period = sorted(gaps)[len(gaps) // 2]
+    span = (x[-1] - x[0]).total_seconds()
+    return (x, gaps, period) if len(x) >= round(span / period) + 1 else None
+
+
+def gaps_around(hive: str, t: datetime, down_s: int) -> str:
+    """Failure detail for unbroken(): how many readings there are, the longest gap and the last one."""
+    x = sorted(datetime.fromisoformat(v.replace("Z", "+00:00")) for v in count_in(hive, t - timedelta(seconds=30), t + timedelta(seconds=down_s + 15)))
+    gaps = [(b - a).total_seconds() for a, b in zip(x, x[1:])]
+    return f"{len(x)} readings, longest gap {max(gaps, default=0):.0f}s, last at {x[-1].isoformat() if x else '-'}"
+
+
 @guarded("resilience")
 def resilience(hives: dict[int, dict], live: Live) -> None:
     phase("Resilience: broker down, ingestor down, API restart, backup and restore")
+    api.login(*ADMIN)
     h = hives[1]["id"]
     t_off = now()
     seen = time.monotonic()
@@ -654,8 +779,14 @@ def resilience(hives: dict[int, dict], live: Live) -> None:
     docker.action("ingest", "stop")
     time.sleep(35)
     docker.action("ingest", "start")
-    ts, s = wait_for(lambda: (lambda x: x if len(x) >= 3 else None)(count_in(h, t1 + timedelta(seconds=5), t1 + timedelta(seconds=33))), 120)
-    record("resilience", "ingestor restarted: the broker kept its queue, nothing was lost", bool(ts), f"{len(ts or [])} readings from the 28 s it was down")
+    # Nothing lost means no hole in the node's series across the stop. A fixed count over a 28 s window was wrong:
+    # with a reading every 10 s it holds two or three readings depending on phase, so it failed about one run in five.
+    got, s = wait_for(lambda: unbroken(h, t1, 35), 120)
+    seen = count_in(h, t1 - timedelta(seconds=30), t1 + timedelta(seconds=50))
+    inside = count_in(h, t1, t1 + timedelta(seconds=35))
+    record("resilience", "ingestor restarted: the broker kept its queue, nothing was lost", bool(got),
+           f"{len(inside)} readings from the 35 s it was down, none missing (largest gap {max(got[1]):.0f} s, period {got[2]:.0f} s)" if got
+           else f"{len(inside)} readings from the 35 s it was down; {len(seen)} readings from 30 s before to 50 s after the stop, at {sorted(seen)}")
 
     docker.action("api", "restart")
     ok, s = wait_for(lambda: httpx.get(f"{APP}/readyz").status_code == 200, 90, 2)
@@ -716,7 +847,7 @@ def write_report(started: datetime) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true", help="skip the outage and restart tests")
-    ap.add_argument("--only", default="", help="comma list of phases: platform,security,capture,pipeline,ui,lifecycle,recovery,resilience,limits")
+    ap.add_argument("--only", default="", help="comma list of phases: platform,security,capture,pipeline,ui,lifecycle,recovery,edge,resilience,limits")
     args = ap.parse_args()
     started = now()
     print(f"SmartHive verification, {iso(started)}", flush=True)
@@ -747,6 +878,8 @@ def main() -> None:
         lifecycle(hives, ctx)
     if on("recovery"):
         restore_power(hives, ctx)
+    if on("edge"):
+        edge_checks(hives)
     if on("resilience"):
         if args.quick:
             SKIPPED.append("resilience (outage and restart tests)")

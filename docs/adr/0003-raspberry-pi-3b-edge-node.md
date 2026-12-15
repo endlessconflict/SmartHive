@@ -1,6 +1,6 @@
 # ADR-0003: Raspberry Pi 3B as the Prototype 1 edge node
 
-Status: Proposed
+Status: Superseded by [ADR-0008](0008-raspberry-pi-4-edge-node.md)
 Date: 2026-10-06
 Deciders: Ricardo Villarreal, Adrien Cubilla, Karen Jimenez
 
