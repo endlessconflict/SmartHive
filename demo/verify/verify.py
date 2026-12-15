@@ -652,6 +652,7 @@ def sql(query: str) -> str:
 @guarded("edge")
 def edge_checks(hives: dict[int, dict]) -> None:
     phase("Edge: every node is held to a Raspberry Pi 4's limits, and reports how it copes")
+    api.login(*ADMIN)  # access tokens last 15 min; the run is longer than that
     for n in NODES.values():
         c = docker.service(n)
         hc = docker.http.get(f"/containers/{c['Id']}/json").json()["HostConfig"] if c else {}
@@ -696,9 +697,9 @@ def edge_checks(hives: dict[int, dict]) -> None:
     # The node notices the dead link through its 60 s MQTT keep-alive (up to 90 s) and its outbox backoff has
     # doubled through the outage (up to 64 s after 60 s down), so the backfill can take about 2.5 min.
     got, s = wait_for(lambda: unbroken(h3, t0, 60), 240)
-    record("edge", "cable back: the outbox sends what it kept and the series has no gap", bool(got),
-           f"{len([x for x in got[0] if t0 <= x <= t0 + timedelta(seconds=60)])} readings for the 60 s, {s:.0f}s after the cable was back"
-           if got else f"gap remains: {gaps_around(h3, t0, 60)}")
+    record("edge", "cable back: the outbox sends what it kept and no reading is missing", bool(got),
+           f"{len([x for x in got[0] if t0 <= x <= t0 + timedelta(seconds=60)])} readings for the 60 s, none missing (largest gap {max(got[1]):.0f} s), {s:.0f}s after the cable was back"
+           if got else f"readings missing: {gaps_around(h3, t0, 60)}, node outbox still holds {(devices().get(NODES[3]) or {}).get('outbox_pending')} msgs")
 
     # battery: PoE cut most of a night ago, the pack runs down, the node warns, shuts itself down, comes back on PoE
     h4 = hives[4]["id"]
@@ -727,17 +728,23 @@ def count_in(hive: str, since: datetime, until: datetime) -> list[str]:
 
 
 def unbroken(hive: str, t: datetime, down_s: int):
-    """The series around an outage that started at t: readings on both sides and no gap over 1.5 reading periods."""
+    """The series around an outage that started at t: readings on both sides of it, and none missing.
+
+    The node keeps its schedule, but its loop can be held up (an image upload waits up to 30 s on a dead link), so
+    one reading is taken late and the next one early. Nothing is lost then, so the test is the count over the span,
+    not the largest gap: a missing reading leaves one fewer than the period allows.
+    """
     x = sorted(datetime.fromisoformat(v.replace("Z", "+00:00")) for v in count_in(hive, t - timedelta(seconds=30), t + timedelta(seconds=down_s + 15)))
     if len(x) < 4 or x[0] > t - timedelta(seconds=15) or x[-1] < t + timedelta(seconds=down_s):
         return None
     gaps = [(b - a).total_seconds() for a, b in zip(x, x[1:])]
     period = sorted(gaps)[len(gaps) // 2]
-    return (x, gaps, period) if max(gaps) <= 1.5 * period else None
+    span = (x[-1] - x[0]).total_seconds()
+    return (x, gaps, period) if len(x) >= round(span / period) + 1 else None
 
 
 def gaps_around(hive: str, t: datetime, down_s: int) -> str:
-    """Failure detail for unbroken(): how many readings there are and the longest hole."""
+    """Failure detail for unbroken(): how many readings there are, the longest gap and the last one."""
     x = sorted(datetime.fromisoformat(v.replace("Z", "+00:00")) for v in count_in(hive, t - timedelta(seconds=30), t + timedelta(seconds=down_s + 15)))
     gaps = [(b - a).total_seconds() for a, b in zip(x, x[1:])]
     return f"{len(x)} readings, longest gap {max(gaps, default=0):.0f}s, last at {x[-1].isoformat() if x else '-'}"
@@ -746,6 +753,7 @@ def gaps_around(hive: str, t: datetime, down_s: int) -> str:
 @guarded("resilience")
 def resilience(hives: dict[int, dict], live: Live) -> None:
     phase("Resilience: broker down, ingestor down, API restart, backup and restore")
+    api.login(*ADMIN)
     h = hives[1]["id"]
     t_off = now()
     seen = time.monotonic()
@@ -777,7 +785,7 @@ def resilience(hives: dict[int, dict], live: Live) -> None:
     seen = count_in(h, t1 - timedelta(seconds=30), t1 + timedelta(seconds=50))
     inside = count_in(h, t1, t1 + timedelta(seconds=35))
     record("resilience", "ingestor restarted: the broker kept its queue, nothing was lost", bool(got),
-           f"{len(inside)} readings from the 35 s it was down, no gap in the series (largest {max(got[1]):.0f} s, period {got[2]:.0f} s)" if got
+           f"{len(inside)} readings from the 35 s it was down, none missing (largest gap {max(got[1]):.0f} s, period {got[2]:.0f} s)" if got
            else f"{len(inside)} readings from the 35 s it was down; {len(seen)} readings from 30 s before to 50 s after the stop, at {sorted(seen)}")
 
     docker.action("api", "restart")
