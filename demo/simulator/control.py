@@ -12,7 +12,7 @@ CONTROL = Path(os.environ.get("CONTROL_DIR", "/control")) / "state.json"
 NODES = ("sim-0001", "sim-0002", "sim-0003", "sim-0004", "sim-0005")
 STARTS_DRY = "sim-0003"  # the hive of the anomaly in the history: its humidity stays low until it is reset
 HIVE_SCENARIOS = {"hornet", "varroa"}
-ACTIONS = HIVE_SCENARIOS | {"heat", "swarm", "off", "on", "battery", "lowbatt", "poe", "weaklink", "ethernet", "reset"}
+ACTIONS = HIVE_SCENARIOS | {"heat", "swarm", "off", "on", "battery", "lowbatt", "poe", "weaklink", "unplug", "ethernet", "reset"}
 
 
 def default(node: str) -> dict:
@@ -51,8 +51,8 @@ def apply(state: dict, node: str, action: str) -> None:
         s.update(source="battery", soc_set={"soc": 0.10, "at": time.time()})
     elif action == "poe":
         s["source"] = "poe"
-    elif action in ("weaklink", "ethernet"):
-        s["link"] = "field" if action == "weaklink" else "ethernet"
+    elif action in ("weaklink", "unplug", "ethernet"):
+        s["link"] = {"weaklink": "field", "unplug": "down"}.get(action, "ethernet")
     elif action == "reset":
         state[node] = default(node) | {"soc_set": {"soc": 1.0, "at": time.time()}}
     else:

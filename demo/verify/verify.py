@@ -507,6 +507,24 @@ def ui_checks() -> None:
         page.locator("button[aria-label*='out' i], button:has(svg.lucide-log-out)").first.click()
         page.wait_for_timeout(2500)
         record("ui", "signing out returns to the sign-in page", "/auth" in page.url)
+
+        # the same app on a phone (390 x 844, touch): the beekeeper reads the alert in the field
+        phone = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True).new_page()
+        phone.on("pageerror", lambda e: errors.append(str(e)))
+        phone.goto(f"{APP}/auth")
+        phone.fill('input[type="email"]', ADMIN[0])
+        phone.fill('input[type="password"]', ADMIN[1])
+        phone.click('button[type="submit"]')
+        phone.wait_for_selector("a[href^='/colmena/']", timeout=20000)
+        phone.wait_for_timeout(2500)
+        wide = phone.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        record("ui", "on a phone the dashboard lists the five hives without sideways scrolling",
+               phone.locator("a[href^='/colmena/']").count() == 5 and wide <= 1, f"{wide} px too wide" if wide > 1 else "fits 390 px")
+        phone.screenshot(path=str(shots / "ui-phone-dashboard.png"), full_page=True)
+        phone.goto(f"{APP}{h2}")
+        phone.wait_for_timeout(5000)
+        record("ui", "on a phone the hornet alert picture is shown", "ornet" in phone.inner_text("body") and phone.locator("img").count() >= 1)
+        phone.screenshot(path=str(shots / "ui-phone-hornet.png"), full_page=True)
         browser.close()
     record("ui", "no JavaScript errors in the browser during the whole session", not errors, errors[:2])
 
@@ -667,6 +685,18 @@ def edge_checks(hives: dict[int, dict]) -> None:
     record("edge", "weak field link (512 kbit/s, 150 ms, 2 % loss): readings still arrive", bool(shaped) and bool(pts), f"3 readings in {s:.0f}s")
     panel(NODES[1], "ethernet")
 
+    # the cable pulled out of hive 3's node for 60 s: the outbox keeps the readings, the series has no hole afterwards
+    h3 = hives[3]["id"]
+    panel(NODES[3], "unplug")
+    t0 = now()
+    time.sleep(60)
+    mid = count_in(h3, t0 + timedelta(seconds=15), t0 + timedelta(seconds=55))
+    record("edge", "cable pulled for 60 s: nothing from that node reaches the server", len(mid) <= 1, f"{len(mid)} readings while unplugged")
+    panel(NODES[3], "ethernet")
+    got, s = wait_for(lambda: unbroken(h3, t0, 60), 120)
+    record("edge", "cable back: the outbox sends what it kept and the series has no gap", bool(got),
+           f"{len([x for x in got[0] if t0 <= x <= t0 + timedelta(seconds=60)])} readings for the 60 s, {s:.0f}s after the cable was back" if got else "gap remains")
+
     # battery: PoE cut most of a night ago, the pack runs down, the node warns, shuts itself down, comes back on PoE
     h4 = hives[4]["id"]
     t0 = now()
@@ -691,6 +721,16 @@ def edge_checks(hives: dict[int, dict]) -> None:
 def count_in(hive: str, since: datetime, until: datetime) -> list[str]:
     pts = api.json(f"/api/v1/hives/{hive}/readings", params={"quantity": "temp_in", "bucket": "raw", "start": iso(since), "end": iso(until)})["points"]
     return [p["ts"] for p in pts]
+
+
+def unbroken(hive: str, t: datetime, down_s: int):
+    """The series around an outage that started at t: readings on both sides and no gap over 1.5 reading periods."""
+    x = sorted(datetime.fromisoformat(v.replace("Z", "+00:00")) for v in count_in(hive, t - timedelta(seconds=30), t + timedelta(seconds=down_s + 15)))
+    if len(x) < 4 or x[0] > t - timedelta(seconds=15) or x[-1] < t + timedelta(seconds=down_s):
+        return None
+    gaps = [(b - a).total_seconds() for a, b in zip(x, x[1:])]
+    period = sorted(gaps)[len(gaps) // 2]
+    return (x, gaps, period) if max(gaps) <= 1.5 * period else None
 
 
 @guarded("resilience")
@@ -721,11 +761,14 @@ def resilience(hives: dict[int, dict], live: Live) -> None:
     docker.action("ingest", "stop")
     time.sleep(35)
     docker.action("ingest", "start")
-    ts, s = wait_for(lambda: (lambda x: x if len(x) >= 3 else None)(count_in(h, t1 + timedelta(seconds=5), t1 + timedelta(seconds=33))), 120)
-    around = count_in(h, t1 - timedelta(seconds=30), now())
-    record("resilience", "ingestor restarted: the broker kept its queue, nothing was lost", bool(ts),
-           f"{len(ts or [])} readings from the 28 s it was down; hive 1 readings from 30 s before the stop until now: {len(around)}, "
-           f"last at {max(around) if around else '-'}, stop at {iso(t1)}")
+    # Nothing lost means no hole in the node's series across the stop. A fixed count over a 28 s window was wrong:
+    # with a reading every 10 s it holds two or three readings depending on phase, so it failed about one run in five.
+    got, s = wait_for(lambda: unbroken(h, t1, 35), 120)
+    seen = count_in(h, t1 - timedelta(seconds=30), t1 + timedelta(seconds=50))
+    inside = count_in(h, t1, t1 + timedelta(seconds=35))
+    record("resilience", "ingestor restarted: the broker kept its queue, nothing was lost", bool(got),
+           f"{len(inside)} readings from the 35 s it was down, no gap in the series (largest {max(got[1]):.0f} s, period {got[2]:.0f} s)" if got
+           else f"{len(inside)} readings from the 35 s it was down; {len(seen)} readings from 30 s before to 50 s after the stop, at {sorted(seen)}")
 
     docker.action("api", "restart")
     ok, s = wait_for(lambda: httpx.get(f"{APP}/readyz").status_code == 200, 90, 2)

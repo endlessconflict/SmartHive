@@ -58,6 +58,8 @@ LINKS = {
     "ethernet": ["rate", "1000mbit", "delay", "1ms"],
     # a weak field link (long cable run, LTE-M or a busy mesh): slow, late and lossy
     "field": ["rate", "512kbit", "delay", "150ms", "50ms", "distribution", "normal", "loss", "2%"],
+    # the cable pulled out: nothing gets through until it is back
+    "down": ["loss", "100%"],
 }
 
 

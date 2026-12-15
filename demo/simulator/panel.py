@@ -51,7 +51,7 @@ function dev(d){
  <div class=row><span>frames</span><span>${v.frames_analyzed} analyzed · <span class=${v.frames_dropped?'warn':''}>${v.frames_dropped} dropped</span></span></div>
  <div class=row><span>outbox</span><span>${d.outbox_pending} msgs · ${d.images_pending} images waiting</span></div>
  <div class=row><span>SD card</span><span>${d.disk_used_mb} MB used</span></div>
- <div class=row><span>link</span><span class=${d.link.profile==='field'?'warn':''}>${d.link.profile==='field'?'weak field link':'Ethernet 1 Gbit/s'}${d.link.shaped?'':' (unshaped)'}</span></div></div>`}
+ <div class=row><span>link</span><span class=${d.link.profile!=='ethernet'?'warn':''}>${{field:'weak field link',down:'cable unplugged'}[d.link.profile]||'Ethernet 1 Gbit/s'}${d.link.shaped?'':' (unshaped)'}</span></div></div>`}
 async function load(){
  const [s,d]=await Promise.all([(await fetch('/state')).json(),(await fetch('/devices')).json()]);
  const any=Object.values(d).find(x=>x);if(any)ts.textContent=any.power.time_scale;
@@ -60,7 +60,7 @@ async function load(){
  <button onclick="act('${n}','hornet')">Hornet attack</button><button onclick="act('${n}','varroa')">Varroa outbreak</button>
  <button onclick="act('${n}','heat')">Overheating</button><button onclick="act('${n}','swarm')">Honey flow</button><br>
  ${v.source==='poe'?`<button onclick="act('${n}','battery')">Cut PoE (battery)</button><button onclick="act('${n}','lowbatt')">Low battery</button>`:`<button onclick="act('${n}','poe')">Restore PoE</button>`}
- <button onclick="act('${n}','${v.link==='field'?'ethernet':'weaklink'}')">${v.link==='field'?'Ethernet back':'Weak link'}</button>
+ <button onclick="act('${n}','${v.link==='field'?'ethernet':'weaklink'}')">${v.link==='field'?'Ethernet back':'Weak link'}</button> <button onclick="act('${n}','${v.link==='down'?'ethernet':'unplug'}')">${v.link==='down'?'Plug cable back':'Unplug cable'}</button>
  <button class=bad onclick="act('${n}','${v.power?'off':'on'}')">${v.power?'Cut all power':'Restore power'}</button>
  <button onclick="act('${n}','reset')">Reset</button>${dev(d[n])}</div>`).join('')}
 load();setInterval(load,3000)
