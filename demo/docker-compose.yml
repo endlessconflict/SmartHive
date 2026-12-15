@@ -40,10 +40,10 @@ x-backend: &backend
     migrate:
       condition: service_completed_successfully
 
-# One Raspberry Pi 3B: 4 x Cortex-A53 at 1.2 GHz (about one current x86 core for this work), 1 GB of RAM of which
-# 128 MB go to the GPU for the camera, the 100 MB swap file of Raspberry Pi OS, a RAM disk for the frames, and
-# NET_ADMIN so the node can shape its own link with tc (Ethernet at 100 Mbit/s, or a weak field link).
-x-pi3b: &pi3b
+# One Raspberry Pi 4 Model B 2 GB, the prototype node: 1.8 GB of usable RAM, the 100 MB swap file of Raspberry Pi OS,
+# a RAM disk for the frames, and NET_ADMIN so the node can shape its own link with tc (gigabit Ethernet, or a weak
+# field link). cpus is a calibration knob: the detector's time per frame is the Pi 4's measured time (edge.py).
+x-pi4: &pi4
   build:
     context: ..
     dockerfile: demo/simulator/Dockerfile
@@ -51,8 +51,8 @@ x-pi3b: &pi3b
   restart: unless-stopped
   command: ["python", "sim.py"]
   cpus: 1.0
-  mem_limit: 896m
-  memswap_limit: 996m
+  mem_limit: 1800m
+  memswap_limit: 1900m
   pids_limit: 256
   cap_add: [NET_ADMIN]
   tmpfs:
@@ -197,22 +197,22 @@ services:
     volumes:
       - control:/control
 
-  # Five hive nodes, one container each, every container shaped like the Raspberry Pi 3B it stands for
+  # Five hive nodes, one container each, every container shaped like the Raspberry Pi 4 it stands for
   # (see simulator/edge.py for what is enforced and what is modelled).
   sim-0001:
-    <<: *pi3b
+    <<: *pi4
     environment: { NODE_ID: sim-0001 }
   sim-0002:
-    <<: *pi3b
+    <<: *pi4
     environment: { NODE_ID: sim-0002 }
   sim-0003:
-    <<: *pi3b
+    <<: *pi4
     environment: { NODE_ID: sim-0003 }
   sim-0004:
-    <<: *pi3b
+    <<: *pi4
     environment: { NODE_ID: sim-0004 }
   sim-0005:
-    <<: *pi3b
+    <<: *pi4
     environment: { NODE_ID: sim-0005 }
 
   # `docker compose run --rm verify` drives the running stack and checks the whole pipeline (see verify/verify.py).

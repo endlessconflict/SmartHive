@@ -1,22 +1,31 @@
-"""The Raspberry Pi 3B a node container stands for: its limits, its power, its heat and its link.
+"""The Raspberry Pi 4 a node container stands for: its limits, its power, its heat and its link.
 
-Docker enforces what a container can enforce, set in docker-compose.yml (the `x-pi3b` block):
+The prototype node is a Raspberry Pi 4 Model B with 2 GB (1.8 GB usable) and a USB webcam. The team moved to it
+from the Pi 3B in sprint 6. Ricardo Villarreal benchmarked the project's detector on it (HiveMind_RPi4_Test_Report,
+github.com/Smart-Hive-DSD-20262/HiveMind_RPi4_Benchmark, data/summary.json): YOLO11n v2, PyTorch, 3 threads,
+429 frames per size. At 640 px: p50 840.6 ms, p95 871.3 ms, 1.19 frames/s. At 320 px: p50 249.1 ms, p95 255.1 ms.
+Detector process at most 448 MB, whole system 667 MB, SoC at most 78.9 C in a 6 minute run, never throttled.
 
-* memory  896 MB: the Pi's 1 GB minus the 128 MB the camera needs for the GPU (gpu_mem=128); no more swap
-          than Raspberry Pi OS's 100 MB swap file. Going over it gets the node killed, as on the Pi.
-* CPU     one host core. Four Cortex-A53 cores at 1.2 GHz do about the work of one current x86 core.
+Docker enforces what a container can enforce, set in docker-compose.yml (the `x-pi4` block):
+
+* memory  1800 MB, the Pi 4's usable RAM, and 100 MB of swap. Going over it gets the node killed, as on the Pi.
+* CPU     one host core: a calibration knob. The detector's time per frame comes from the benchmark, not from
+          the host's speed (see inference below).
 * frames  a 64 MB tmpfs at /run/smarthive, like the RAM disk visiond writes its frames to.
-* link    the kernel shapes the node's network (tc netem): Ethernet at 100 Mbit/s, or a weak field link.
+* link    the kernel shapes the node's network (tc netem): the Pi 4's gigabit Ethernet, or a weak field link.
 
-What a container cannot become is an ARM chip, so the rest is a model with numbers from the project's own
-documents, each one a knob (environment variable) to replace with a measurement from the real node:
+What a container cannot become is an ARM chip, so the rest is a model, each number a knob (environment variable):
 
-* inference  the detector runs for real, then the node waits until the time the Pi 3B would have needed
-             (EDGE_INFER_MS, YOLO11n at 640 px: SmartHive-Vision estimates 251 ms at 320 px, four times the
-             pixels gives about 1 s). Over 80 C the Pi halves its clock, so the time doubles.
-* power      docs/02-hardware/power-budget.md: 1.4 W idle, camera 0.6 W, motion 0.15 W, detector +2.3 W at full duty,
-             MP1584 buck 86 %, 3S2P pack with 47 Wh usable (the low case), fed over PoE with the pack as UPS.
-* heat       the SoC sits about 13 K above the enclosure per watt; the firmware caps the clock at 80 C.
+* inference  the detector runs for real, then the node waits until the time the Pi 4 needed in the benchmark
+             (EDGE_INFER_MS = 841 at 640 px, with the measured spread). Over 80 C the firmware caps the clock and
+             the time doubles; the benchmark never got there.
+* power      docs/02-hardware/power-budget.md (written for the Pi 3B, not yet re-measured on the Pi 4 with the
+             INA219): 1.4 W idle, camera 0.6 W, motion 0.15 W, detector +2.3 W at full duty, MP1584 buck 86 %,
+             3S2P pack with 47 Wh usable (the low case), fed over PoE with the pack as UPS.
+* heat       the SoC sits about 11.5 K above the enclosure per watt, so a busy detector peaks near the 78.9 C of
+             the benchmark; only a hot enclosure pushes it past 80 C. The heat scenario puts the enclosure at about
+             55 C. That number is an assumption, not a measurement: docs/02-hardware/hardware-review-notes.md
+             (section 7) only says that throttling is reachable in a closed enclosure in the tropical sun.
 * time       the battery runs EDGE_TIME_SCALE times faster than the wall clock (20: one demo minute is twenty
              minutes of battery), or a demo would need a day to empty it. Said out loud in demo/README.md.
 
@@ -28,15 +37,16 @@ import random
 import subprocess
 from pathlib import Path
 
-INFER_MS = float(os.environ.get("EDGE_INFER_MS", "1000"))  # Pi 3B, YOLO11n 640 px, onnxruntime: estimate
-THROTTLE_C = 80.0  # the Pi caps the ARM clock here (600 MHz instead of 1.2 GHz)
+INFER_MS = float(os.environ.get("EDGE_INFER_MS", "841"))  # Pi 4, YOLO11n v2 640 px, p50 measured (320 px: 249)
+INFER_SIGMA = float(os.environ.get("EDGE_INFER_SIGMA", "0.022"))  # lognormal spread: p95/p50 = 871/841
+THROTTLE_C = 80.0  # the Pi 4 firmware starts capping the ARM clock here
 TIME_SCALE = float(os.environ.get("EDGE_TIME_SCALE", "20"))
 PACK_WH = float(os.environ.get("EDGE_PACK_WH", "47"))  # usable energy of the 3S2P pack, low case
 SHUTDOWN_SOC = 0.03  # the node powers itself down here so a dying pack cannot corrupt the SD card
 CHARGE_W = 10.0  # what the charger puts into the pack while PoE is up
-RAM_MB = 896  # 1 GB minus gpu_mem=128
+RAM_MB = 1800  # Pi 4 Model B 2 GB: 1.8 GB usable
 SD_MB = 28 * 1024  # 32 GB card, about 4 GB taken by the OS
-K_PER_W = 13.0  # SoC temperature rise over the enclosure per watt on the 5 V side
+K_PER_W = 11.5  # SoC temperature rise over the enclosure per watt on the 5 V side
 TAU_S = 60.0  # how fast the SoC temperature follows the load
 
 # 3S Li-ion pack: open-circuit voltage by state of charge (three cells of the usual 18650 curve)
@@ -44,8 +54,8 @@ _OCV = [(0.0, 9.0), (0.05, 9.9), (0.10, 10.35), (0.20, 10.65), (0.40, 11.04), (0
 _R_PACK = 0.15  # ohm: sag under load
 
 LINKS = {
-    # the MVP's Ethernet: the Pi 3B's LAN chip sits on USB 2.0 at 100 Mbit/s
-    "ethernet": ["rate", "100mbit", "delay", "1ms"],
+    # the Pi 4's gigabit Ethernet
+    "ethernet": ["rate", "1000mbit", "delay", "1ms"],
     # a weak field link (long cable run, LTE-M or a busy mesh): slow, late and lossy
     "field": ["rate", "512kbit", "delay", "150ms", "50ms", "distribution", "normal", "loss", "2%"],
 }
@@ -114,8 +124,8 @@ class Thermal:
 
 
 def inference_s(rng: random.Random, throttled: bool) -> float:
-    """How long the Pi 3B needs for one frame: the estimate with a little spread, doubled when throttled."""
-    return INFER_MS / 1000 * rng.lognormvariate(0, 0.12) * (2.0 if throttled else 1.0)
+    """How long the Pi 4 needs for one frame: the measured time and spread, doubled when throttled."""
+    return INFER_MS / 1000 * rng.lognormvariate(0, INFER_SIGMA) * (2.0 if throttled else 1.0)
 
 
 def shape_link(profile: str, dev: str = "eth0") -> bool:
@@ -175,9 +185,15 @@ if __name__ == "__main__":
     for _ in range(600):
         t.step(1.0, 28, load_5v_w(0.2))
     assert 55 < t.soc_c < THROTTLE_C and not t.throttled, t.soc_c  # a normal day: warm, not throttled
+    busy = Thermal(28)
+    for _ in range(600):
+        busy.step(1.0, 28, load_5v_w(1.0))
+    assert 75 < busy.soc_c < THROTTLE_C, busy.soc_c  # detector flat out in a mild enclosure: near the benchmark's 78.9 C
     for _ in range(600):
         t.step(1.0, 44.5, load_5v_w(1.0))
     assert t.throttled and t.ever_throttled, t.soc_c  # a hot enclosure and a busy detector: the clock is capped
     rng = random.Random(1)
+    p = sorted(inference_s(rng, False) for _ in range(2000))
+    assert 0.82 < p[1000] < 0.86 and 0.85 < p[1900] < 0.89, (p[1000], p[1900])  # p50 841, p95 871 ms
     assert 1.5 < sum(inference_s(rng, True) for _ in range(200)) / 200 / (INFER_MS / 1000) < 2.5
     print("edge model ok:", f"{hours:.1f} h on a full pack at duty 0.2, SoC {t.soc_c:.0f} C when hot and busy")

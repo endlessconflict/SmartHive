@@ -1,4 +1,4 @@
-"""The presenter's control panel (port 8090): what goes wrong in each hive, and what each node's Pi 3B is going through.
+"""The presenter's control panel (port 8090): what goes wrong in each hive, and what each node's Raspberry Pi 4 is going through.
 
 POST /act {"node", "action"} changes a node (control.py), GET /state returns the settings, GET /devices returns
 each node's live metrics (CPU, memory, SoC temperature, battery, inference times, outbox, link), read from the
@@ -30,8 +30,8 @@ button{font:inherit;font-size:13px;margin:3px 3px 3px 0;padding:6px 8px;border-r
 button:hover{border-color:var(--acc)}button.bad{color:var(--bad)}small{opacity:.65}
 </style>
 <h1>SmartHive demo control</h1>
-<p>Hive scenarios end by themselves after 3 minutes. Every node is its own container shaped like a Raspberry Pi 3B:
-1 CPU, 896 MB of RAM, a 64 MB RAM disk, a shaped network link, a battery pack behind PoE. Battery time runs <span id=ts>20</span>&times; faster.</p>
+<p>Hive scenarios end by themselves after 3 minutes. Every node is its own container shaped like the prototype's Raspberry Pi 4:
+1 CPU, 1800 MB of RAM, a 64 MB RAM disk, a shaped network link, a battery pack behind PoE. Battery time runs <span id=ts>20</span>&times; faster.</p>
 <div class=grid id=g></div>
 <script>
 async function act(n,a){await fetch('/act',{method:'POST',body:JSON.stringify({node:n,action:a})});load()}
@@ -46,11 +46,12 @@ function dev(d){
  <div class=row><span>SoC temperature</span><span class=${hot?'warn':''}>${d.soc_temp_c} &deg;C${hot?' · THROTTLED':''}</span></div>${bar(d.soc_temp_c,85)}
  <div class=row><span>RAM</span><span>${d.mem_used_mb} / ${d.mem_limit_mb} MB</span></div>${bar(d.mem_used_mb,d.mem_limit_mb)}
  <div class=row><span>detector</span><span>${d.detector_duty_pct}% busy · load ${d.cpu_load}</span></div>${bar(d.detector_duty_pct,100)}
- <div class=row><span>inference p50/p95</span><span class=${slow?'warn':''}>${v.infer_ms_p50??'-'} / ${v.infer_ms_p95??'-'} ms (budget ${v.infer_budget_ms})</span></div>
+ <div class=row><span>YOLO11n v2 (ONNX)</span><span>here ${v.host_ms_p50??'-'} ms · Pi 4 ${v.infer_ms_p50??'-'} ms</span></div>
+ <div class=row><span>Pi 4 p50/p95</span><span class=${slow?'warn':''}>${v.infer_ms_p50??'-'} / ${v.infer_ms_p95??'-'} ms (budget ${v.infer_budget_ms})</span></div>
  <div class=row><span>frames</span><span>${v.frames_analyzed} analyzed · <span class=${v.frames_dropped?'warn':''}>${v.frames_dropped} dropped</span></span></div>
  <div class=row><span>outbox</span><span>${d.outbox_pending} msgs · ${d.images_pending} images waiting</span></div>
  <div class=row><span>SD card</span><span>${d.disk_used_mb} MB used</span></div>
- <div class=row><span>link</span><span class=${d.link.profile==='field'?'warn':''}>${d.link.profile==='field'?'weak field link':'Ethernet 100 Mbit/s'}${d.link.shaped?'':' (unshaped)'}</span></div></div>`}
+ <div class=row><span>link</span><span class=${d.link.profile==='field'?'warn':''}>${d.link.profile==='field'?'weak field link':'Ethernet 1 Gbit/s'}${d.link.shaped?'':' (unshaped)'}</span></div></div>`}
 async function load(){
  const [s,d]=await Promise.all([(await fetch('/state')).json(),(await fetch('/devices')).json()]);
  const any=Object.values(d).find(x=>x);if(any)ts.textContent=any.power.time_scale;

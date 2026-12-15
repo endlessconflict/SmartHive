@@ -4,7 +4,7 @@
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-        <mxCell id="node" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#f2f2f2;strokeColor=#000000;fontColor=#000000;" value="Hive node&lt;br&gt;(Raspberry Pi 3B)" vertex="1">
+        <mxCell id="node" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#f2f2f2;strokeColor=#000000;fontColor=#000000;" value="Hive node&lt;br&gt;(Raspberry Pi 4)" vertex="1">
           <mxGeometry height="50" width="161" x="12" y="248" as="geometry" />
         </mxCell>
         <mxCell id="sim" parent="1" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#f2f2f2;strokeColor=#000000;fontColor=#000000;" value="Hive simulator" vertex="1">

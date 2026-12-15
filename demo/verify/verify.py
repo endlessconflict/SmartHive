@@ -633,18 +633,18 @@ def sql(query: str) -> str:
 
 @guarded("edge")
 def edge_checks(hives: dict[int, dict]) -> None:
-    phase("Edge: every node is held to a Raspberry Pi 3B's limits, and reports how it copes")
+    phase("Edge: every node is held to a Raspberry Pi 4's limits, and reports how it copes")
     for n in NODES.values():
         c = docker.service(n)
         hc = docker.http.get(f"/containers/{c['Id']}/json").json()["HostConfig"] if c else {}
-        ok = (hc.get("NanoCpus") == 10**9 and hc.get("Memory") == 896 * 2**20 and any(c.endswith("NET_ADMIN") for c in hc.get("CapAdd") or [])
+        ok = (hc.get("NanoCpus") == 10**9 and hc.get("Memory") == 1800 * 2**20 and any(c.endswith("NET_ADMIN") for c in hc.get("CapAdd") or [])
               and "/run/smarthive" in (hc.get("Tmpfs") or {}))
-        record("edge", f"{n}: its own container, capped at 1 CPU, 896 MB, a 64 MB RAM disk", ok,
+        record("edge", f"{n}: its own container, capped at 1 CPU, 1800 MB, a 64 MB RAM disk", ok,
                f"cpus {hc.get('NanoCpus', 0) / 1e9}, {hc.get('Memory', 0) // 2**20} MB, tmpfs {list((hc.get('Tmpfs') or {}))}")
     d = devices()
     for n, m in d.items():
         v = m and m["vision"]
-        record("edge", f"{n}: runs the detector at the Pi 3B's pace, inside its memory, on a shaped link",
+        record("edge", f"{n}: runs the detector at the Pi 4's measured pace, inside its memory, on a shaped link",
                bool(m) and m["powered"] and 600 <= (v["infer_ms_p50"] or 0) <= 2500 and m["mem_used_mb"] < m["mem_limit_mb"]
                and m["link"]["shaped"],
                m and f"p50 {v['infer_ms_p50']} ms, p95 {v['infer_ms_p95']} ms (here {v['host_ms_p50']} ms), RAM {m['mem_used_mb']}/{m['mem_limit_mb']} MB")
@@ -722,7 +722,10 @@ def resilience(hives: dict[int, dict], live: Live) -> None:
     time.sleep(35)
     docker.action("ingest", "start")
     ts, s = wait_for(lambda: (lambda x: x if len(x) >= 3 else None)(count_in(h, t1 + timedelta(seconds=5), t1 + timedelta(seconds=33))), 120)
-    record("resilience", "ingestor restarted: the broker kept its queue, nothing was lost", bool(ts), f"{len(ts or [])} readings from the 28 s it was down")
+    around = count_in(h, t1 - timedelta(seconds=30), now())
+    record("resilience", "ingestor restarted: the broker kept its queue, nothing was lost", bool(ts),
+           f"{len(ts or [])} readings from the 28 s it was down; hive 1 readings from 30 s before the stop until now: {len(around)}, "
+           f"last at {max(around) if around else '-'}, stop at {iso(t1)}")
 
     docker.action("api", "restart")
     ok, s = wait_for(lambda: httpx.get(f"{APP}/readyz").status_code == 200, 90, 2)

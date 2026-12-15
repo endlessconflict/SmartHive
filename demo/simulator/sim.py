@@ -1,4 +1,4 @@
-"""One simulated hive node: one container standing for one Raspberry Pi 3B on one hive.
+"""One simulated hive node: one container standing for one Raspberry Pi 4 on one hive.
 
 The node runs the real Raspberry Pi node code (`pi_node`): the outbox, the MQTT uplink with mutual TLS, the
 device-token request, the retention filter, threat events and the image upload. The hardware is replaced, and
@@ -8,7 +8,7 @@ the hardware's limits are kept (edge.py, and the `x-pi3b` block of docker-compos
 * camera   -> frames from `corpus/` (photographs from the BeeAlarmed BeeDataset, see build_corpus.py), one every
               5 s, two a second while something moves at the entrance (a hornet, a Varroa outbreak),
 * vision   -> the project's detector (YOLO11n v2, Pest_Threats_Detection) run on every frame it can keep up
-              with, as slowly as the Pi 3B would run it; frames it cannot keep up with are dropped, as camd does,
+              with, as slowly as the Pi 4 runs it (measured); frames it cannot keep up with are dropped, as camd does,
 * power    -> PoE with the battery pack as UPS; cut the feed and the pack runs down, the node reports the
               voltage over its INA219 and shuts itself down before the SD card is at risk,
 * health   -> the agentd health message every HEALTH_S: SoC temperature, throttling, memory, SD card,
@@ -110,7 +110,7 @@ class Stats:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.captured = self.analyzed = self.dropped = 0
-        self.pi_ms: list[float] = []  # the Pi 3B's time per frame (model), last 200
+        self.pi_ms: list[float] = []  # the Pi 4's time per frame (measured p50 and spread), last 200
         self.host_ms: list[float] = []  # what the detector really took here, last 200
         self.busy_s = 0.0  # detector time since the power loop last looked
 
@@ -216,7 +216,7 @@ class Node:
                     self.stats.dropped += 1
 
     def vision_loop(self) -> None:
-        """visiond: one frame at a time, at the Pi 3B's pace, left in the RAM disk for the retention filter."""
+        """visiond: one frame at a time, at the Pi 4's pace, left in the RAM disk for the retention filter."""
         while True:
             _kind, path = self.frames.get()
             try:
@@ -324,7 +324,7 @@ class Node:
                        "host_ms_p50": pct(host_ms, 0.5), "queue": self.frames.qsize()},
             "link": {"profile": s["link"], "shaped": self.shaped},
             "versions": {"node": "pi_node", "model": "yolo11n_v2.onnx"},
-            "device": "Raspberry Pi 3B (simulated: 1 CPU, 896 MB, 64 MB RAM disk)",
+            "device": "Raspberry Pi 4 2 GB (simulated: 1 CPU, 1800 MB, 64 MB RAM disk)",
         }
 
     def power_loop(self) -> None:
@@ -354,7 +354,7 @@ class Node:
             self.duty += (min(1.0, busy / dt) - self.duty) * min(1.0, dt / 10)
             w5 = edge.load_5v_w(self.duty) if on else 0.0
             self.battery.step(dt, w5)
-            self.thermal.step(dt, 28 + 4 * s["temp"], w5)  # the enclosure in the sun heats up with the hive
+            self.thermal.step(dt, 28 + 5 * s["temp"], w5)  # the enclosure heats up with the hive; in the heat scenario it reaches 55 C, an assumption (see edge.py)
             if s["link"] != self.link:
                 self.link, self.shaped = s["link"], edge.shape_link(s["link"])
                 log.info("link %s%s", self.link, "" if self.shaped else " (not shaped: no NET_ADMIN or no netem)")
@@ -403,7 +403,7 @@ def main() -> None:
     threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", 8091), Metrics).serve_forever, daemon=True).start()
     for target in (n.capture_loop, n.vision_loop):
         threading.Thread(target=target, daemon=True).start()
-    log.info("%s up: Pi 3B model, inference %.0f ms, battery time x%.0f", NODE, edge.INFER_MS, edge.TIME_SCALE)
+    log.info("%s up: Pi 4 profile, inference %.0f ms, battery time x%.0f", NODE, edge.INFER_MS, edge.TIME_SCALE)
     n.power_loop()
 
 
