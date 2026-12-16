@@ -483,6 +483,10 @@ def ui_checks() -> None:
         h3 = next(v for k, v in links.items() if "Hive 3" in k)
         page.goto(f"{APP}{h2}")
         page.wait_for_timeout(5000)
+        try:  # under load the picture and its label can take longer than the charts
+            page.wait_for_function("document.body.innerText.includes('ornet') && document.images.length > 0", timeout=20000)
+        except Exception:
+            pass
         body = page.inner_text("body")
         record("ui", "hive 2 page: temperature, humidity and weight charts drawn", page.locator(".recharts-line").count() >= 3, page.locator(".recharts-line").count())
         record("ui", "hive 2 page: the alert picture is shown with the detector's label", "ornet" in body and page.locator("img").count() >= 1)
