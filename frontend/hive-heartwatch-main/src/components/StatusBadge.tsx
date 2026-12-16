@@ -11,7 +11,9 @@ const styles: Record<HiveStatus, { cls: string; Icon: typeof CheckCircle2 }> = {
 export function StatusBadge({ status }: { status: HiveStatus }) {
   const { cls, Icon } = styles[status];
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold ${cls}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold ${cls}`}
+    >
       <Icon className="size-4" aria-hidden="true" />
       {STATUS_LABELS[status]}
     </span>

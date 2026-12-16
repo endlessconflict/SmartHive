@@ -17,7 +17,13 @@ const row = (over: Partial<ApiNotification> = {}): ApiNotification => ({
 describe("toNotification", () => {
   it("keeps the alert it belongs to and says how long ago it happened", () => {
     const n = toNotification(row());
-    expect(n).toMatchObject({ id: 7, alertId: "a1", hiveId: "h1", severity: "critical", read: false });
+    expect(n).toMatchObject({
+      id: 7,
+      alertId: "a1",
+      hiveId: "h1",
+      severity: "critical",
+      read: false,
+    });
     expect(n.ago).toMatch(/ago$/);
   });
 
