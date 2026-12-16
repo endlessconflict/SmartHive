@@ -17,7 +17,7 @@ Times are minutes from the start of the demo. The driver starts some scenarios e
    - a second dashboard window in Chrome's device mode (F12, then Ctrl+Shift+M, iPhone 12 Pro, 390 x 844), signed in. This is the beekeeper's phone
    - the mailbox <http://localhost:8025>
    - a terminal in `demo/` with `docker compose stop mosquitto` typed and not yet sent.
-4. Fallback: if the stack does not come up, play the recorded run of this script and talk over it. [The recording is not made yet: it is deliverable D4.]
+4. Fallback: if the stack does not come up, play the recorded run of this script (5:23, kept with the final deliverables) and talk over it.
 
 ## 0:00 to 1:00. A working apiary
 
@@ -39,7 +39,7 @@ Times are minutes from the start of the demo. The driver starts some scenarios e
 
 **Driver:** switch to the phone window: Hive 2 is red there too, and the bell shows the unread alert. Then open the mailbox. The email arrived about 10 seconds after the hornet, with the picture inline.
 
-**Driver:** in the dashboard, open **Alerts**, then the hornet alert. Press **Acknowledge**, then **Resolve** with the note "entrance reduced".
+**Driver:** in the dashboard, open **Alerts**, then the hornet alert. Press **In progress**, type the note "entrance reduced", then press **Resolve with this note**.
 
 **Speaker:** "The log shows who saw it, who acted, and when."
 
